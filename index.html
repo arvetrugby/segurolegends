@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -11,6 +10,7 @@
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -180,6 +180,14 @@
     }
     .btn-pdf:hover { filter: brightness(1.1); transform: translateY(-1px); }
     .btn-pdf:disabled { opacity: .35; cursor: default; transform: none; box-shadow: none; }
+
+    .btn-excel {
+      background: var(--surface2);
+      color: #81c784;
+      border: 1px solid var(--border);
+    }
+    .btn-excel:hover { background: var(--surface3); border-color: var(--accent); }
+    .btn-excel:disabled { opacity: .35; cursor: default; }
 
     /* ── META BAR ── */
     .meta-bar {
@@ -395,7 +403,7 @@
 <div class="page">
 
   <header>
-    <div class="logo-badge">TL</div>
+    <div class="logo-badge">⚽</div>
     <div class="header-text">
       <h1>Plantel de Jugadores</h1>
       <p>Gestión · Seguro deportivo</p>
@@ -416,6 +424,7 @@
     </div>
 
     <button class="btn btn-reload" id="reloadBtn">↺ Recargar</button>
+    <button class="btn btn-excel"  id="excelBtn"  disabled>📊 Descargar Excel</button>
     <button class="btn btn-pdf"    id="pdfBtn"    disabled>⬇ Descargar PDF</button>
   </div>
 
@@ -478,6 +487,7 @@
         renderTable(visibleRows());
         setStatus(`Actualizado: ${new Date().toLocaleTimeString('es-AR')}`);
         document.getElementById("pdfBtn").disabled = allJugadores.length === 0;
+        document.getElementById("excelBtn").disabled = allJugadores.length === 0;
         toast(`✓ ${allJugadores.length} jugadores cargados`);
       } catch(e) {
         showError("Error procesando datos: " + e.message);
@@ -511,10 +521,11 @@
 
   // ── RENDER TABLE ──────────────────────────────────────────────
   const COLS = [
-    { key: "apellido",        label: "Apellido",     sortable: true },
-    { key: "nombre",          label: "Nombre",       sortable: true },
+    { key: "apellido",        label: "Apellido",     sortable: true  },
+    { key: "nombre",          label: "Nombre",       sortable: true  },
     { key: "dni",             label: "DNI",          sortable: false },
-    { key: "fechaNacimiento", label: "Fecha Nac.",   sortable: true },
+    { key: "cuit",            label: "CUIT/CUIL",    sortable: false },
+    { key: "fechaNacimiento", label: "Fecha Nac.",   sortable: true  },
   ];
 
   function renderTable(rows) {
@@ -555,6 +566,7 @@
         </td>
         <td>${escHtml(j.nombre || "—")}</td>
         <td><span class="dni-badge">${escHtml(String(j.dni || "—"))}</span></td>
+        <td><span class="dni-badge">${escHtml(String(j.cuit || "—"))}</span></td>
         <td>${escHtml(j.fechaNacimiento || "—")}</td>
       </tr>`;
     }).join("");
@@ -627,6 +639,40 @@
     renderTable(visibleRows());
   });
 
+  // ── EXCEL EXPORT ──────────────────────────────────────────────
+  document.getElementById("excelBtn").addEventListener("click", exportExcel);
+
+  function exportExcel() {
+    const rows = allJugadores.filter(j => !excludedIds.has(j._id));
+    if (!rows.length) { toast("⚠ No hay jugadores incluidos"); return; }
+
+    const wsData = [
+      ["APELLIDO", "NOMBRE", "DNI", "CUIT/CUIL", "FECHA NAC."]
+    ];
+    rows.forEach(j => {
+      wsData.push([
+        (j.apellido        || "").toString().toUpperCase(),
+        (j.nombre          || "").toString(),
+        (j.dni             || "").toString(),
+        (j.cuit            || "").toString(),
+        (j.fechaNacimiento || "").toString()
+      ]);
+    });
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+    // ancho de columnas
+    ws["!cols"] = [
+      { wch: 22 }, { wch: 18 }, { wch: 14 }, { wch: 16 }, { wch: 14 }
+    ];
+
+    XLSX.utils.book_append_sheet(wb, ws, "Plantel");
+    const fname = `plantel_${EQUIPO_ID.slice(0,8)}_${new Date().toISOString().slice(0,10)}.xlsx`;
+    XLSX.writeFile(wb, fname);
+    toast("✓ Excel descargado — listo para pegar en Google Sheets");
+  }
+
   // ── PDF EXPORT ────────────────────────────────────────────────
   document.getElementById("pdfBtn").addEventListener("click", exportPDF);
 
@@ -675,17 +721,18 @@
       (j.apellido || "—").toString().toUpperCase(),
       (j.nombre   || "—").toString(),
       (j.dni      || "—").toString(),
+      (j.cuit     || "—").toString(),
       (j.fechaNacimiento || "—").toString()
     ]);
 
     doc.autoTable({
       startY: 48,
-      head: [["#", "APELLIDO", "NOMBRE", "DNI", "FECHA NAC."]],
+      head: [["#", "APELLIDO", "NOMBRE", "DNI", "CUIT/CUIL", "FECHA NAC."]],
       body: tableData,
       styles: {
         font: "helvetica",
-        fontSize: 10,
-        cellPadding: { top: 4, bottom: 4, left: 5, right: 5 },
+        fontSize: 9,
+        cellPadding: { top: 4, bottom: 4, left: 4, right: 4 },
         lineColor: [30, 44, 32],
         lineWidth: 0.25,
         textColor: [20, 30, 22]
@@ -693,17 +740,18 @@
       headStyles: {
         fillColor: [46, 125, 50],
         textColor: [255, 255, 255],
-        fontSize: 9,
+        fontSize: 8,
         fontStyle: "bold",
         halign: "left"
       },
       alternateRowStyles: { fillColor: [240, 247, 240] },
       columnStyles: {
-        0: { cellWidth: 10, halign: "center" },
-        1: { cellWidth: 48, fontStyle: "bold" },
-        2: { cellWidth: 42 },
-        3: { cellWidth: 36 },
-        4: { cellWidth: 36, halign: "center" }
+        0: { cellWidth: 8,  halign: "center" },
+        1: { cellWidth: 38, fontStyle: "bold" },
+        2: { cellWidth: 34 },
+        3: { cellWidth: 28 },
+        4: { cellWidth: 34 },
+        5: { cellWidth: 28, halign: "center" }
       },
       margin: { left: 14, right: 14 },
       didDrawPage: (d) => {
@@ -771,6 +819,7 @@
 
   // ── INIT ──────────────────────────────────────────────────────
   document.getElementById("reloadBtn").addEventListener("click", loadJugadores);
+  document.getElementById("excelBtn").addEventListener("click", exportExcel);
   loadJugadores();
 </script>
 </body>
